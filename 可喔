@@ -1,0 +1,1039 @@
+local sourceRoot = "https://raw.githubusercontent.com/deividcomsono/Obsidian/main/"
+local library = loadstring(game:HttpGet(sourceRoot .. "Library.lua"))()
+local themeManager = loadstring(game:HttpGet(sourceRoot .. "addons/ThemeManager.lua"))()
+local saveManager = loadstring(game:HttpGet(sourceRoot .. "addons/SaveManager.lua"))()
+local esp = loadstring(game:HttpGet("https://raw.githubusercontent.com/xTextured/kiriot22-fork/refs/heads/main/kiriot22.lua"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/TexRBLX/Roblox-stuff/refs/heads/main/noobsmustdie/test.lua"))()
+local options = library.Options
+local toggles = library.Toggles
+local setIdentity = setthreadidentity or setthreadcontext
+library.ForceCheckbox = false
+library.ShowToggleFrameInKeybinds = true
+local state = {
+    Noclipping = false,
+    CFspeed = 50,
+    VflySpeed = 100,
+    flyMode = "Velocity",
+    speedBoostMultiplier = 0,
+    isSpeedBoostActive = false,
+    connections = {},
+    isUnloaded = false,
+    originalProperties = {},
+    attackAnims = {
+        ["rbxassetid://139369275981139"] = true,
+        ["rbxassetid://133963973694098"] = true,
+        ["rbxassetid://132817836308238"] = true,
+        ["rbxassetid://82666958311998"] = true,
+        ["rbxassetid://78432063483146"] = true,
+        ["rbxassetid://80411309607666"] = true,
+        ["rbxassetid://74968262036854"] = true,
+        ["rbxassetid://111920872708571"] = true,
+        ["rbxassetid://138720291317243"] = true,
+        ["rbxassetid://130593238885843"] = true,
+        ["rbxassetid://106871536134254"] = true,
+        ["rbxassetid://78935059863801"] = true,
+    },
+}
+local window = library:CreateWindow({
+    Title = "жир",
+    Footer = "deobf by боарс жир",
+    NotifySide = "Right",
+    ShowCustomCursor = true,
+})
+local services = setmetatable({}, {
+    __index = function(cache, name)
+        local service = cloneref(game:GetService(name))
+        cache[name] = service
+        return service
+    end,
+})
+local originalPrint
+originalPrint = hookfunction(print, newcclosure(function(...)
+    local traceback = debug.traceback(nil, 2)
+    if string.find(traceback, "checkConditions") then
+        return
+    end
+    return originalPrint(...)
+end))
+local players = services.Players
+local runService = services.RunService
+local lighting = services.Lighting
+local localPlayer = players.LocalPlayer
+local playerGui = localPlayer.PlayerGui
+local replicatedStorage = services.ReplicatedStorage
+local remotes = replicatedStorage:WaitForChild("Remotes")
+local userInputService = services.UserInputService
+local character = localPlayer.Character
+local events = {
+    Fall = remotes.Mechanics.Fall,
+    HealEvent = remotes.Healing.HealEvent,
+    UpdateLook = remotes.Game.UpdateCharacterLook,
+    BreakGen = remotes.Generator.BreakGenEvent,
+    Blind = remotes.Items.Flashlight.GotBlinded,
+    Attack = remotes.Attacks.BasicAttack,
+    Hook = remotes.Carry.HookEvent,
+    gunRemote = remotes.Items["Twist of Fate"].Fire,
+}
+local tabs = {
+    Main = window:AddTab("Main", "user"),
+    Visuals = window:AddTab("Visuals", "eye"),
+    Changelog = window:AddKeyTab("Changelog", "notebook-pen"),
+    Credits = window:AddKeyTab("Credits", "pencil"),
+    ["UI Settings"] = window:AddTab("UI Settings", "settings"),
+}
+local function unload()
+    if state.isUnloaded then
+        return
+    end
+    state.isUnloaded = true
+    library:Notify({Title = "Unload", Description = "Unloading script...", Time = 5})
+    for _, toggle in pairs(toggles) do
+        if toggle.Value then
+            toggle:SetValue(false)
+        end
+    end
+    state.flingAllToggleActive = false
+    for _, connection in ipairs(state.connections) do
+        if connection then
+            pcall(function() connection:Disconnect() end)
+        end
+    end
+    table.clear(state.connections)
+    if esp then
+        esp.Enabled = false
+        if esp.Unload then
+            pcall(esp.Unload)
+        elseif esp.Clear then
+            pcall(esp.Clear)
+        end
+    end
+    restorefunction(getrawmetatable(game).__namecall)
+    library:Unload()
+end
+local recentlyStunned = false
+local stunSignal = replicatedStorage.Remotes.Pallet.Jason.Stun.OnClientEvent
+local stunCallback = function()
+    recentlyStunned = true
+    task.delay(5, function()
+        recentlyStunned = false
+    end)
+end
+stunSignal:Connect(stunCallback)
+local function watchWalkSpeed(humanoid, activeCharacter)
+    humanoid:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
+        if localPlayer.Team.Name == "Survivors" and toggles.noTurnLimit.Value
+            and humanoid.WalkSpeed > 10 and humanoid.WalkSpeed < 17 then
+            humanoid.WalkSpeed = 17
+        end
+        if localPlayer.Team.Name == "Killer" and toggles.NoSlowdown.Value and not recentlyStunned then
+            local speed = activeCharacter:GetAttribute("Speed") * activeCharacter:GetAttribute("speedboost")
+            if humanoid.WalkSpeed < speed then
+                humanoid.WalkSpeed = speed
+            end
+        end
+    end)
+end
+local characterSignal = localPlayer.CharacterAdded
+local function onCharacterAdded(newCharacter)
+    character = newCharacter
+    local humanoid = newCharacter:WaitForChild("Humanoid")
+    watchWalkSpeed(humanoid, newCharacter)
+end
+characterSignal:Connect(onCharacterAdded)
+local generatorGroup = tabs.Main:AddLeftGroupbox("Generators")
+generatorGroup:AddToggle("AntiFailGen", {
+    Default = false,
+    Text = "Anti Fail Generator",
+    Tooltip = "Makes generators never fail by making the skillcheck never appear.",
+    Callback = function(enabled)
+        local generatorScript = character:FindFirstChild("Skillcheck-gen")
+        if generatorScript then
+            generatorScript.Enabled = not enabled
+        else
+            library:Notify("Could not find generator script.")
+        end
+    end,
+})
+task.spawn(function()
+    while task.wait(1) do
+        if toggles.AntiFailGen.Value then
+            local generatorScript = character:FindFirstChild("Skillcheck-gen")
+            if generatorScript and generatorScript.Enabled then
+                generatorScript.Enabled = false
+            end
+        end
+    end
+end)
+generatorGroup:AddToggle("AutoPerfect", {
+    Default = false,
+    Text = "Auto Perfect Skill-Check",
+    Tooltip = "Automatically does the generator skillcheck for you.",
+})
+local actionKey = 32.0
+local skillCheckPending = false
+local heartbeatSignal = runService.Heartbeat
+local function autoPerfectHeartbeat()
+    if not toggles.AutoPerfect.Value then return end
+    local prompt = playerGui:FindFirstChild("SkillCheckPromptGui")
+    if not prompt then return end
+    local check = prompt:FindFirstChild("Check")
+    if not check then return end
+    local line = check:FindFirstChild("Line")
+    local goal = check:FindFirstChild("Goal")
+    if not line or not goal then return end
+    if line.Rotation == 0 or goal.Rotation == 0 or skillCheckPending then return end
+    local difference = (line.Rotation - goal.Rotation) % 360
+    if difference <= 104 or difference >= 114 then return end
+    skillCheckPending = true
+    if userInputService.KeyboardEnabled then
+        keypress(actionKey)
+        task.wait(0.05)
+        keyrelease(actionKey)
+    end
+    if userInputService.TouchEnabled then
+        local action = playerGui:WaitForChild("Survivor-mob").Controls.action
+        for _, connection in pairs(getconnections(action.MouseButton1Down)) do
+            if connection.Function then connection.Function() end
+        end
+    end
+    task.delay(0.1, function() skillCheckPending = false end)
+end
+heartbeatSignal:Connect(autoPerfectHeartbeat)
+local mechanics = tabs.Main:AddRightTabbox("Mechanics")
+local survivorTab = mechanics:AddTab("Survivor")
+local killerTab = mechanics:AddTab("Killer")
+local specificTab = mechanics:AddTab("Specific")
+local fallRemote = replicatedStorage.Remotes.Mechanics.Fall
+survivorTab:AddToggle("NoFall", {
+    Text = "No Fall",
+    Tooltip = "Gives you no fall penalty.",
+    Default = false,
+})
+local noTurnLimitConfig = {
+    Text = "No Turn Speed Limit",
+    Default = false,
+    Tooltip = "Prevents you from being slowed down when making sharp turns while sprinting.",
+}
+survivorTab:AddToggle("noTurnLimit", noTurnLimitConfig)
+if character then
+    local humanoid = character:WaitForChild("Humanoid")
+    watchWalkSpeed(humanoid, character)
+end
+local function instantEscape(enabled)
+    if enabled and not toggles.AutoEscape.Value then return end
+    if enabled then task.wait(10.0) end
+    if localPlayer.Team.Name == "Survivors" then
+        task.spawn(function()
+            for _, item in pairs(workspace.Map:GetChildren()) do
+                if item.Name == "Fininshline" then
+                    firetouchinterest(character.HumanoidRootPart, item, 0.0)
+                end
+            end
+        end)
+    elseif not enabled then
+        library:Notify({Title = "Instant Escape", Description = "You are not survivor!", Time = 5.0})
+    end
+end
+local autoEscapeConfig = {
+    Text = "Auto Escape",
+    Default = false,
+    Tooltip = "Use this to autofarm screws.",
+    Callback = function(_)
+        instantEscape(false)
+        library:Notify({Title = "Instant Escape", Description = "Escaped from map!", Time = 5.0})
+    end,
+}
+survivorTab:AddToggle("AutoEscape", autoEscapeConfig)
+local parryRemote = replicatedStorage.Remotes.Items["Parrying Dagger"].parry
+local unusedParryTable = {}
+local parryFunctions = {}
+local function findParryFunctions()
+    for _, candidate in pairs(getgc(true)) do
+        if typeof(candidate) == "function" and debug.info(candidate, "n") == "parry"
+            and typeof(debug.info(candidate, "s")) == "string"
+            and string.find(debug.info(candidate, "s"), "parrying")
+            and parryFunctions[candidate] == nil then
+            parryFunctions[candidate] = os.clock()
+            for found, timestamp in parryFunctions do
+                warn(found, timestamp)
+            end
+        end
+    end
+end
+local function latestParryFunction()
+    local latestFunction
+    local latestTime = 0.0
+    for candidate, timestamp in pairs(parryFunctions) do
+        if latestTime < timestamp then
+            latestTime = timestamp
+            latestFunction = candidate
+        end
+    end
+    return latestFunction
+end
+local function observeParryCharacter(newCharacter)
+    newCharacter.DescendantAdded:Connect(function(descendant)
+        local ok, name = pcall(function() return descendant.Name end)
+        if ok and typeof(name) == "string" and string.find(name, "parry") then
+            print("New parry event triggered")
+            task.delay(20.0, function() findParryFunctions() end)
+        end
+    end)
+end
+localPlayer.CharacterAdded:Connect(observeParryCharacter)
+if character then observeParryCharacter(character) end
+local function observePlayer(player)
+    if player == localPlayer then return end
+    local function observeCharacter(otherCharacter)
+        local humanoid = otherCharacter:FindFirstChildOfClass("Humanoid")
+        if not humanoid then return end
+        local animator = humanoid:FindFirstChildOfClass("Animator")
+        if not animator then return end
+        animator.AnimationPlayed:Connect(function(track)
+            local animationId = tostring(track.Animation.AnimationId)
+            if not state.attackAnims[animationId] then return end
+            local myCharacter = character
+            local theirCharacter = player.Character
+            if not myCharacter or not theirCharacter then return end
+            local myRoot = myCharacter:FindFirstChild("HumanoidRootPart")
+            local theirRoot = theirCharacter:FindFirstChild("HumanoidRootPart")
+            if not myRoot or not theirRoot then return end
+            local distance = (myRoot.Position - theirRoot.Position).Magnitude
+            if distance <= options.AutoParryDistance.Value and toggles.AutoParry.Value
+                and not myCharacter:GetAttribute("IsHooked") then
+                local parryFunction = latestParryFunction()
+                if parryFunction then
+                    setIdentity(5.0)
+                    pcall(parryFunction)
+                    setIdentity(8.0)
+                    library:Notify("Parried!", 3.0)
+                else
+                    library:Notify("No valid parry function found! please report this to the developer.")
+                end
+            end
+        end)
+    end
+    if player.Character then observeCharacter(player.Character) end
+    player.CharacterAdded:Connect(observeCharacter)
+end
+players.PlayerAdded:Connect(observePlayer)
+local parryPlayersObserved = false
+local autoParryConfig = {
+    Text = "Auto Parry", Default = false,
+    Tooltip = "[WARNING] This may not work on all killers.\nWill attempt to automatically parry when a killer attacks in range.",
+    Callback = function(enabled)
+        setIdentity(8.0)
+        if not parryPlayersObserved then
+            for _, player in pairs(players:GetPlayers()) do observePlayer(player) end
+            parryPlayersObserved = true
+        end
+        if enabled then task.spawn(findParryFunctions) end
+    end,
+}
+survivorTab:AddToggle("AutoParry", autoParryConfig)
+local autoParryDistanceConfig = {
+    Text = "Auto Parry Distance", Default = 10.0, Min = 5.0, Max = 20.0,
+    Rounding = 0.0, Tooltip = "How far a killer has to attack for auto parry to trigger.",
+}
+survivorTab:AddSlider("AutoParryDistance", autoParryDistanceConfig)
+local function nearestPlayerCharacter()
+    local nearest, nearestDistance = nil, math.huge
+    for _, player in pairs(players:GetPlayers()) do
+        if player ~= localPlayer and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+            local distance = (localPlayer.Character.HumanoidRootPart.Position
+                - player.Character.HumanoidRootPart.Position).Magnitude
+            if distance < nearestDistance then
+                nearestDistance, nearest = distance, player
+            end
+        end
+    end
+    return nearest.Character
+end
+local healResultRemote = replicatedStorage.Remotes.Healing.SkillCheckResultEvent
+local healRemote = replicatedStorage.Remotes.Healing.HealEvent
+local function instantHealNearest()
+    local target = nearestPlayerCharacter()
+    for _ = 1.0, 100.0, 1.0 do
+        healResultRemote:FireServer("success", 1.0, target)
+    end
+end
+survivorTab:AddToggle("HealOthers", {Text = "Instant Heal Others", Tooltip = "Instantly heal others.", Default = false})
+local invisibleToggle = survivorTab:AddToggle("Invisible", {Text = "Invisible", Tooltip = "(FE) Toggle this to go invisible.", Default = false})
+invisibleToggle:OnChanged(function()
+    if toggles.Invisible.Value then
+        if toggles.InvisEffect.Value then
+            options.SaturationTint:SetValueRGB(Color3.fromRGB(255.0, 255.0, 255.0))
+            toggles.CustomSaturation:SetValue(true)
+        else
+            toggles.CustomSaturation:SetValue(false)
+        end
+    else
+        toggles.CustomSaturation:SetValue(false)
+    end
+end)
+local invisEffectConfig = {
+    Text = "Invisible Effect", Tooltip = "Have a visual indicator that invisible is on.",
+    Default = false, Visible = true,
+    Callback = function(enabled)
+        if not enabled then
+            toggles.CustomSaturation:SetValue(false)
+        elseif toggles.Invisible.Value then
+            toggles.CustomSaturation:SetValue(true)
+        end
+    end,
+}
+survivorTab:AddToggle("InvisEffect", invisEffectConfig)
+local invisGui = Instance.new("ScreenGui")
+invisGui.Parent = gethui()
+invisGui.Name = "InvisButton"
+local invisButton = Instance.new("TextButton")
+invisButton.Parent = invisGui
+invisButton.Size = UDim2.new(0.0, 100.0, 0.0, 100.0)
+invisButton.Position = UDim2.new(0.5, -50.0, 0.5, -50.0)
+invisButton.BackgroundColor3 = Color3.fromRGB(0.0, 0.0, 0.0)
+invisButton.BorderSizePixel = 0.0
+invisButton.Visible = false
+invisButton.Text = "Toggle\nInvisible"
+invisButton.TextColor3 = Color3.fromRGB(255.0, 255.0, 255.0)
+invisButton.TextScaled = true
+invisButton.Font = Enum.Font.GothamBold
+invisButton.TextWrapped = true
+local invisCorner = Instance.new("UICorner")
+invisCorner.CornerRadius = UDim.new(1.0, 0.0)
+invisCorner.Parent = invisButton
+local lockButtonOption, buttonSizeOption
+survivorTab:AddToggle("InvisButton", {
+    Text = "Invisible Button", Tooltip = "(FOR MOBILE ONLY) Button to toggle invisibility.",
+    Default = false, Visible = userInputService.TouchEnabled,
+    Callback = function(enabled)
+        invisButton.Visible = enabled
+        lockButtonOption:SetVisible(enabled)
+        buttonSizeOption:SetVisible(enabled)
+    end,
+})
+lockButtonOption = survivorTab:AddToggle("LockInvisButton", {
+    Text = "Lock Invisible Button", Tooltip = "Prevents moving the button.", Visible = false, Default = false,
+})
+local buttonSizeConfig = {
+    Text = "Invisible Button Size", Default = 100.0, Min = 20.0, Max = 100.0,
+    Rounding = 0.0, Visible = false,
+    Callback = function(size)
+        invisButton.Size = UDim2.new(0.0, size, 0.0, size)
+        invisButton.Position = UDim2.new(invisButton.Position.X.Scale, -size / 2.0, invisButton.Position.Y.Scale, -size / 2.0)
+    end,
+}
+buttonSizeOption = survivorTab:AddSlider("InvisButtonSize", buttonSizeConfig)
+local invisClickSignal = invisButton.MouseButton1Click
+local function invisClickCallback()
+    toggles.Invisible:SetValue(not toggles.Invisible.Value)
+end
+invisClickSignal:Connect(invisClickCallback)
+local dragging, dragStart, buttonStart = false, nil, nil
+local function updateDrag(position)
+    local delta = position - dragStart
+    local start = buttonStart
+    invisButton.Position = UDim2.new(start.X.Scale, start.X.Offset + delta.X, start.Y.Scale, start.Y.Offset + delta.Y)
+end
+invisButton.InputBegan:Connect(function(input)
+    if lockButtonOption.Value then return end
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        buttonStart = invisButton.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then dragging = false end
+        end)
+    end
+end)
+userInputService.InputChanged:Connect(function(input)
+    if dragging and not lockButtonOption.Value
+        and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        updateDrag(input.Position)
+    end
+end)
+local invisKeyConfig = {Text = "Invisible Keybind", Default = "Y", Mode = "Toggle", SyncToggleState = true}
+invisibleToggle:AddKeyPicker("invisKey", invisKeyConfig)
+survivorTab:AddToggle("FastVault", {
+    Text = "Fast Vault", Tooltip = "Always get a fast vault when vaulting. this requires you to sprint before you vault.", Default = false,
+})
+local originalNamecall
+originalNamecall = hookmetamethod(CFrame.new(), "__namecall", newcclosure(function(self, ...)
+    if getnamecallmethod() == "ToOrientation" and not checkcaller()
+        and string.find(debug.traceback(nil, 2.0), "67") and toggles.FastVault.Value then
+        local x, y, z = originalNamecall(self, ...)
+        return x, 0.0, z
+    end
+    return originalNamecall(self, ...)
+end))
+local originalIndex
+originalIndex = hookmetamethod(character.HumanoidRootPart.Velocity, "__index", newcclosure(function(value, key)
+    if key == "Magnitude" and not checkcaller() then
+        local caller = getcallingscript()
+        local trace = debug.traceback(nil, 2.0)
+        if caller.Name == "Animations-new" and (string.find(trace, "708") or string.find(trace, "725"))
+            and toggles.FastVault.Value then
+            print("returning 20")
+            return 20.0
+        end
+    end
+    return originalIndex(value, key)
+end))
+survivorTab:AddDivider()
+local gunSilentConfig = {Text = "Gun Silent Aim", Tooltip = "Twist of fate silent aim, will try to redirect your bullet towards the killer."}
+gunSilentConfig.Default = false
+survivorTab:AddToggle("GunSilent", gunSilentConfig)
+survivorTab:AddDropdown("GunAimPart", {Text = "Aim Part", Values = {"Head", "Torso", "HumanoidRootPart"}, Default = 1.0, Tooltip = "Aim Part for the gun silent aim."})
+survivorTab:AddDivider()
+survivorTab:AddButton({Text = "Grab Nearest", Tooltip = "Grab the nearest player.", Func = function()
+    replicatedStorage.Remotes.Killers.Stalker.grab:FireServer(nearestPlayerCharacter())
+end})
+survivorTab:AddButton({Text = "Instant Escape", Tooltip = "Click this to escape the map immediately, even if the gates are not opened.", Func = function()
+    instantEscape(false)
+    library:Notify({Title = "Instant Escape", Description = "Escaped from map!", Time = 5.0})
+end})
+killerTab:AddToggle("FullGenBreak", {Text = "Full Generator Break", Tooltip = "Fully break the generator when you kick it.", Default = false})
+killerTab:AddToggle("AntiBlind", {Text = "Anti Blind", Tooltip = "Makes you unable to be blinded by flashlights.", Default = false})
+local noSlowdownConfig = {Text = "No Slowdown", Tooltip = "Gives you no slowdown from attacking, getting parried, and so on.", Default = false}
+killerTab:AddToggle("NoSlowdown", noSlowdownConfig)
+local stunRemote = replicatedStorage.Remotes.Pallet.Jason.Stun
+local stunOverRemote = replicatedStorage.Remotes.Pallet.Jason.Stunover
+local stunConnection
+local function installPalletStunHandler()
+    if stunConnection then stunConnection:Disconnect(); stunConnection = nil end
+    for _, connection in ipairs(getconnections(stunRemote.OnClientEvent)) do
+        pcall(function() connection:Disconnect() end)
+    end
+    stunConnection = stunRemote.OnClientEvent:Connect(function()
+        if toggles.NoPalletStun.Value then stunOverRemote:FireServer() end
+    end)
+end
+task.spawn(function()
+    while task.wait(5.0) do
+        if toggles.InfiniteLunge.Value then character:SetAttribute("lungeboost", 999.0) end
+    end
+end)
+localPlayer:GetPropertyChangedSignal("Team"):Connect(function()
+    if localPlayer.Team == "Killer" then
+        if toggles.InfiniteLunge.Value then character:SetAttribute("lungeboost", 999.0)
+        else character:SetAttribute("lungeboost", 1.0) end
+        if toggles.NoPalletStun.Value then task.delay(5.0, function() installPalletStunHandler() end) end
+    end
+end)
+killerTab:AddToggle("InfiniteLunge", {
+    Text = "Infinite Lunge", Tooltip = "Allows you to hold your lunge indefinitely, release when you want.", Default = false,
+    Callback = function(enabled) character:SetAttribute("lungeboost", enabled and 999.0 or 1.0) end,
+})
+killerTab:AddToggle("DoubleTap", {Text = "Double Tap", Tooltip = "Downs a survivor instantly on contact, as if hitting them twice.", Default = false})
+killerTab:AddToggle("NoPalletStun", {
+    Text = "No Pallet Stun", Tooltip = "Removes the stun when you get a pallet dropped on you.", Default = false,
+    Callback = function(enabled) if enabled then task.spawn(installPalletStunHandler) end end,
+})
+local function findKillerCharacter()
+    for _, player in pairs(players:GetPlayers()) do
+        if player.Team and player.Team.Name == "Killer" then return player.Character end
+    end
+end
+local killerCharacter
+task.spawn(function() while task.wait(1.0) do killerCharacter = findKillerCharacter() end end)
+local shiftLockConfig = {Text = "Shift Lock", Tooltip = "Enables the ability to use shiftlock. useful if using third person.", Default = false}
+shiftLockConfig.Callback = function(enabled)
+    localPlayer.DevEnableMouseLock = not not enabled
+end
+killerTab:AddToggle("EnableSL", shiftLockConfig)
+local destroyPalletRemote = replicatedStorage.Remotes.Pallet.Jason["Destroy-Global"]
+local thirdPersonConfig = {}
+thirdPersonConfig.Text = "Third Person"
+thirdPersonConfig.Tooltip = "Toggles between first-person and third-person."
+thirdPersonConfig.Default = false
+thirdPersonConfig.Callback = function(enabled)
+    local camera = workspace.CurrentCamera
+    local currentCharacter = localPlayer.Character or localPlayer.CharacterAdded:Wait()
+    local viewmodel = camera:FindFirstChild("VM")
+    local viewmodelScript = currentCharacter:FindFirstChild("VMscript")
+    if enabled then
+        if viewmodel then viewmodel.Parent = game.ReplicatedStorage end
+        if viewmodelScript then viewmodelScript.Disabled = true end
+        localPlayer.CameraMinZoomDistance = 8.0
+        localPlayer.CameraMaxZoomDistance = 30.0
+        camera.FieldOfView = 70.0
+        camera.CameraType = Enum.CameraType.Custom
+        camera.CameraSubject = currentCharacter:WaitForChild("Humanoid")
+        localPlayer.DevEnableMouseLock = true
+    else
+        local storedViewmodel = game.ReplicatedStorage:FindFirstChild("VM")
+        if storedViewmodel then storedViewmodel.Parent = camera end
+        if viewmodelScript then viewmodelScript.Disabled = false end
+        localPlayer.CameraMinZoomDistance = 0.5
+        localPlayer.CameraMaxZoomDistance = 0.5
+        camera.FieldOfView = 92.0
+        camera.CameraType = Enum.CameraType.Custom
+        camera.CameraSubject = currentCharacter:WaitForChild("Humanoid")
+        localPlayer.DevEnableMouseLock = false
+    end
+end
+killerTab:AddToggle("ThirdPersonToggle", thirdPersonConfig)
+local camera = workspace.CurrentCamera or workspace:FindFirstChildOfClass("Camera")
+local crosshairSettings = {
+    color = Color3.fromRGB(255.0, 255.0, 255.0), thickness = 2.0,
+    length = 8.0, opacity = 1.0, x_offset = 0.0, y_offset = 0.0, recenter = true,
+}
+local function createDrawing(kind, properties)
+    local drawing = Drawing.new(kind)
+    for key, value in pairs(properties) do drawing[key] = value end
+    return drawing
+end
+local function removeCrosshair()
+    if getgenv().crosshair_x then
+        if getgenv().crosshair_x.Line then getgenv().crosshair_x.Line:Remove() end
+        if getgenv().crosshair_x.Connection then getgenv().crosshair_x.Connection:Disconnect() end
+        getgenv().crosshair_x = {}
+    end
+    if getgenv().crosshair_y then
+        if getgenv().crosshair_y.Line then getgenv().crosshair_y.Line:Remove() end
+        if getgenv().crosshair_y.Connection then getgenv().crosshair_y.Connection:Disconnect() end
+        getgenv().crosshair_y = {}
+    end
+end
+local function createCrosshair()
+    removeCrosshair()
+    getgenv().crosshair_x, getgenv().crosshair_y = {}, {}
+    local function coordinates()
+        return camera.ViewportSize.X / 2.0 - crosshairSettings.x_offset,
+            camera.ViewportSize.Y / 2.0 - crosshairSettings.y_offset
+    end
+    local x, y = coordinates()
+    getgenv().crosshair_x.Line = createDrawing("Line", {
+        To = Vector2.new(x - crosshairSettings.length, y), From = Vector2.new(x + crosshairSettings.length, y),
+        Thickness = crosshairSettings.thickness, Color = crosshairSettings.color,
+        Transparency = crosshairSettings.opacity, Visible = true,
+    })
+    getgenv().crosshair_y.Line = createDrawing("Line", {
+        To = Vector2.new(x, y - crosshairSettings.length), From = Vector2.new(x, y + crosshairSettings.length),
+        Thickness = crosshairSettings.thickness, Color = crosshairSettings.color,
+        Transparency = crosshairSettings.opacity, Visible = true,
+    })
+    if crosshairSettings.recenter then
+        getgenv().crosshair_x.Connection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+            local cx, cy = coordinates()
+            getgenv().crosshair_x.Line.To = Vector2.new(cx - crosshairSettings.length, cy)
+            getgenv().crosshair_x.Line.From = Vector2.new(cx + crosshairSettings.length, cy)
+        end)
+        getgenv().crosshair_y.Connection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+            local cx, cy = coordinates()
+            getgenv().crosshair_y.Line.To = Vector2.new(cx, cy - crosshairSettings.length)
+            getgenv().crosshair_y.Line.From = Vector2.new(cx, cy + crosshairSettings.length)
+        end)
+    end
+end
+local function watchSpearMode(activeCharacter)
+    if activeCharacter:GetAttribute("spearmode") then createCrosshair() else removeCrosshair() end
+    activeCharacter:GetAttributeChangedSignal("spearmode"):Connect(function()
+        if toggles.Crosshair.Value then
+            if activeCharacter:GetAttribute("spearmode") then createCrosshair() else removeCrosshair() end
+        end
+    end)
+end
+if localPlayer.Character then watchSpearMode(localPlayer.Character) end
+localPlayer.CharacterAdded:Connect(function(newCharacter) watchSpearMode(newCharacter) end)
+local crosshairConfig = {Text = "Veil Crosshair", Tooltip = "Gives you a crosshair when using veil's spear mode.", Default = false}
+crosshairConfig.Callback = function(enabled)
+    if enabled and not character:GetAttribute("spearmode") then
+        library:Notify("Crosshair will automatically activate when you enable the spear on veil.")
+    end
+    if enabled and character:GetAttribute("spearmode") then createCrosshair()
+    elseif not enabled and character:GetAttribute("spearmode") then removeCrosshair() end
+end
+specificTab:AddToggle("Crosshair", crosshairConfig)
+specificTab:AddDivider()
+local aimCamera = workspace.CurrentCamera
+local aimActive, aimConnection, aimBusy = false, nil, false
+local aimGravity, aimKey = 98.1, "G"
+local function nearestLivingSurvivor()
+    local myCharacter = localPlayer.Character
+    if not myCharacter then return nil end
+    local myRoot = myCharacter:FindFirstChild("HumanoidRootPart")
+    if not myRoot then return nil end
+    local nearest, nearestDistance = nil, math.huge
+    for _, player in ipairs(players:GetPlayers()) do
+        if player ~= localPlayer and player.Team and player.Team.Name == "Survivors" and player.Character then
+            local root = player.Character:FindFirstChild("HumanoidRootPart")
+            local humanoid = player.Character:FindFirstChild("Humanoid")
+            if root and humanoid and humanoid.Health > 0.0 then
+                local distance = (myRoot.Position - root.Position).Magnitude
+                if distance < nearestDistance then nearestDistance, nearest = distance, player end
+            end
+        end
+    end
+    return nearest
+end
+local function projectileDirection(origin, target, projectileSpeed)
+    local displacement = target - origin
+    local horizontalDistance = Vector3.new(displacement.X, 0.0, displacement.Z).Magnitude
+    local travelTime = horizontalDistance / projectileSpeed
+    local adjustedY = target.Y + (0.5 * aimGravity * travelTime * travelTime)
+    local adjustedTarget = Vector3.new(target.X, adjustedY, target.Z)
+    return (adjustedTarget - origin).Unit
+end
+local function predictTarget(targetCharacter, projectileSpeed)
+    local root = targetCharacter:FindFirstChild("HumanoidRootPart")
+    if not root then return nil end
+    local position, velocity = root.Position, root.AssemblyLinearVelocity or Vector3.zero
+    local myCharacter = localPlayer.Character
+    if not myCharacter then return position end
+    local myRoot = myCharacter:FindFirstChild("HumanoidRootPart")
+    if not myRoot then return position end
+    local flightTime = (position - myRoot.Position).Magnitude / projectileSpeed
+    return position + velocity * flightTime
+end
+local function updateSpearAim()
+    if not aimBusy then return end
+    local myCharacter = localPlayer.Character
+    if not myCharacter or not myCharacter:GetAttribute("spearmode") then return end
+    local myRoot = myCharacter:FindFirstChild("HumanoidRootPart")
+    if not myRoot then return end
+    local target = nearestLivingSurvivor()
+    if not target or not target.Character then return end
+    local targetPart = target.Character:FindFirstChild("Head") or target.Character:FindFirstChild("HumanoidRootPart")
+    if not targetPart then return end
+    local speed = options.SpearSpeed.Value == "Normal" and 142.5 or 165.0
+    local predicted = predictTarget(target.Character, speed)
+    if not predicted then return end
+    local direction = projectileDirection(myRoot.Position, predicted, speed)
+    local desired = CFrame.new(aimCamera.CFrame.Position, aimCamera.CFrame.Position + direction)
+    aimCamera.CFrame = aimCamera.CFrame:Lerp(desired, 0.3)
+end
+local function startSpearAim()
+    if not aimBusy or aimActive then return end
+    local myCharacter = localPlayer.Character
+    if not myCharacter or not myCharacter:GetAttribute("spearmode") then return end
+    aimActive = true
+    aimConnection = runService.RenderStepped:Connect(function()
+        if aimActive then updateSpearAim() end
+    end)
+end
+local function stopSpearAim()
+    if not aimActive then return end
+    aimActive = false
+    if aimConnection then aimConnection:Disconnect(); aimConnection = nil end
+end
+local inputBeganSignal, inputEndedSignal = userInputService.InputBegan, userInputService.InputEnded
+inputBeganSignal:Connect(function(input, processed)
+    if not processed and input.KeyCode.Name == aimKey then startSpearAim() end
+end)
+inputEndedSignal:Connect(function(input)
+    if input.KeyCode.Name == aimKey then stopSpearAim() end
+end)
+local characterAddedSignal = localPlayer.CharacterAdded
+local function stopOnRespawn() stopSpearAim() end
+characterAddedSignal:Connect(stopOnRespawn)
+local spearGui = Instance.new("ScreenGui")
+spearGui.Parent = gethui()
+spearGui.Name = "SpearAimMobileButton"
+local spearButton = Instance.new("TextButton")
+spearButton.Parent = spearGui
+spearButton.Size = UDim2.new(0.0, 90.0, 0.0, 90.0)
+spearButton.Position = UDim2.new(0.7, 0.0, 0.6, 0.0)
+spearButton.BackgroundColor3 = Color3.fromRGB(0.0, 0.0, 0.0)
+spearButton.BorderSizePixel = 0.0
+spearButton.Visible = false
+spearButton.Text = "Aim"
+spearButton.TextColor3 = Color3.fromRGB(255.0, 255.0, 255.0)
+spearButton.TextScaled = true
+spearButton.Font = Enum.Font.GothamBold
+spearButton.TextWrapped = true
+local spearCorner = Instance.new("UICorner")
+spearCorner.CornerRadius = UDim.new(1.0, 0.0)
+spearCorner.Parent = spearButton
+local spearLockOption, spearSizeOption
+local spearAimConfig = {}
+spearAimConfig.Text = "Spear Aimbot"
+spearAimConfig.Tooltip = "Automatically aims at the nearest survivor when holding the aim key in spear mode."
+spearAimConfig.Default = false
+spearAimConfig.Callback = function(enabled)
+    aimBusy = enabled
+    if enabled and localPlayer.Character and not localPlayer.Character:GetAttribute("spearmode") then
+        library:Notify("Auto-Aim will activate when you enable spear mode on Veil.")
+    end
+    if not enabled then stopSpearAim() end
+end
+specificTab:AddToggle("SpearAutoAim", spearAimConfig)
+local spearKeyLabel = specificTab:AddLabel("Spear Aim Keybind")
+spearKeyLabel:AddKeyPicker("spearaimkeybind", {Default = "G", Mode = "Hold", Callback = function(key) aimKey = key end})
+specificTab:AddSlider("SpearGravity", {
+    Text = "Spear Gravity", Tooltip = "Adjust the gravity compensation for spear trajectory calculation.",
+    Default = 98.1, Min = 0.0, Max = 500.0, Rounding = 1.0, Callback = function(value) aimGravity = value end,
+})
+specificTab:AddDropdown("SpearSpeed", {
+    Text = "Spear Projectile Speed", Tooltip = "Adjust for the spear that goes through walls and normal spear throwing, which one to calculate.",
+    Values = {"Normal", "Fast"}, Default = 1.0,
+})
+specificTab:AddToggle("MobileSpearAimButton", {
+    Text = "(MOBILE) Spear Aim Button", Tooltip = "Button to activate Spear Aimbot on mobile.", Default = false, Visible = true,
+    Callback = function(enabled)
+        spearButton.Visible = enabled
+        spearLockOption:SetVisible(enabled)
+        spearSizeOption:SetVisible(enabled)
+    end,
+})
+spearLockOption = specificTab:AddToggle("LockSpearAimButton", {
+    Text = "Lock Spear Aim Button", Tooltip = "Prevents moving the button.", Visible = false, Default = false,
+})
+local spearButtonPressed = false
+spearButton.MouseButton1Down:Connect(function()
+    if not aimBusy then return end
+    spearButtonPressed = true
+    startSpearAim()
+end)
+spearButton.MouseButton1Up:Connect(function() spearButtonPressed = false; stopSpearAim() end)
+spearButton.TouchLongPress:Connect(function()
+    if not spearButtonPressed then spearButtonPressed = true; startSpearAim() end
+end)
+userInputService.TouchEnded:Connect(function()
+    if spearButtonPressed then spearButtonPressed = false; stopSpearAim() end
+end)
+local spearDragging, spearDragStart, spearButtonStart = false, nil, nil
+local function updateSpearDrag(position)
+    local delta = position - spearDragStart
+    local start = spearButtonStart
+    spearButton.Position = UDim2.new(start.X.Scale, start.X.Offset + delta.X, start.Y.Scale, start.Y.Offset + delta.Y)
+end
+spearButton.InputBegan:Connect(function(input)
+    if spearLockOption.Value then return end
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        spearDragging = true; spearDragStart = input.Position; spearButtonStart = spearButton.Position
+        input.Changed:Connect(function() if input.UserInputState == Enum.UserInputState.End then spearDragging = false end end)
+    end
+end)
+userInputService.InputChanged:Connect(function(input)
+    if spearDragging and not spearLockOption.Value
+        and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        updateSpearDrag(input.Position)
+    end
+end)
+spearSizeOption = specificTab:AddSlider("SpearAimButtonSize", {
+    Text = "Spear Button Size", Default = 90.0, Min = 40.0, Max = 150.0, Rounding = 0.0, Visible = false,
+    Callback = function(size)
+        spearButton.Size = UDim2.new(0.0, size, 0.0, size)
+        spearButton.Position = UDim2.new(spearButton.Position.X.Scale, -size / 2.0, spearButton.Position.Y.Scale, -size / 2.0)
+    end,
+})
+local maskNames = {"Alex", "Brandon", "Cobra", "Rabbit", "Richter", "Tony"}
+local maskedRemotes = replicatedStorage.Remotes.Killers.Masked
+local activateMaskRemote = maskedRemotes:WaitForChild("Activatepower")
+local deactivateMaskRemote = maskedRemotes:WaitForChild("Deactivatepower")
+specificTab:AddDivider()
+specificTab:AddDropdown("MaskSelect", {Text = "Select Mask", Tooltip = "Select mask to select for the masked.", Values = maskNames, Default = 1.0})
+specificTab:AddButton({Text = "Activate Mask", Tooltip = "Activate the mask selected in the dropdown.", Func = function() activateMaskRemote:FireServer(options.MaskSelect.Value) end})
+specificTab:AddButton({Text = "Deactivate Mask", Tooltip = "Deactivate the mask selected in the dropdown.", Func = function() deactivateMaskRemote:FireServer() end})
+specificTab:AddDivider()
+specificTab:AddToggle("NoHiddenCD", {Text = "No Cooldown Hidden", Tooltip = "Gives you no cooldown on the hidden's abilities.", Default = false})
+local originalTaskDelay
+originalTaskDelay = hookfunction(task.delay, newcclosure(function(delayTime, callback)
+    if checkcaller() then return originalTaskDelay(delayTime, callback) end
+    local trace = debug.traceback(nil, 2.0)
+    if string.find(trace, "Powers") and toggles.NoHiddenCD.Value then
+        return originalTaskDelay(0.5, callback)
+    end
+    return originalTaskDelay(delayTime, callback)
+end))
+local hitboxEnabled, hitboxSize = false, 2.0
+local function expandHitbox(player)
+    if not hitboxEnabled then return end
+    if player.Team and player.Team.Name ~= "Killer" and player.Character and player ~= localPlayer then
+        local root = player.Character:FindFirstChild("HumanoidRootPart")
+        if root then
+            root.Size = Vector3.new(hitboxSize, hitboxSize, hitboxSize)
+            root.Transparency = 0.4
+            root.CanCollide = false
+            root:GetPropertyChangedSignal("Size"):Connect(function()
+                if hitboxEnabled then root.Size = Vector3.new(hitboxSize, hitboxSize, hitboxSize) end
+            end)
+        end
+    end
+end
+killerTab:AddToggle("HitboxExpander", {
+    Text = "Hitbox Expander", Tooltip = "Expands hitboxes for non-Killer players.", Default = false,
+    Callback = function(enabled)
+        hitboxEnabled = enabled
+        if not hitboxEnabled then
+            for _, player in pairs(players:GetPlayers()) do
+                if player.Team and player.Team.Name ~= "Killer" and player.Character then
+                    local root = player.Character:FindFirstChild("HumanoidRootPart")
+                    if root then root.Size = Vector3.new(2.0, 2.0, 1.0); root.Transparency = 1.0; root.CanCollide = true end
+                end
+            end
+        else
+            for _, player in pairs(players:GetPlayers()) do expandHitbox(player) end
+        end
+    end,
+})
+killerTab:AddSlider("HitboxSize", {
+    Text = "Hitbox Size", Default = 2.0, Min = 1.0, Max = 25.0, Rounding = 1.0,
+    Callback = function(value) hitboxSize = value; for _, player in pairs(players:GetPlayers()) do expandHitbox(player) end end,
+})
+local function initializeHitboxes() for _, player in pairs(players:GetPlayers()) do expandHitbox(player) end end
+task.spawn(initializeHitboxes)
+players.PlayerAdded:Connect(function(player)
+    player.CharacterAdded:Connect(function() expandHitbox(player) end)
+end)
+killerTab:AddButton({Text = "Destroy All Pallets", Tooltip = "Destroys all the usable pallets in the game.", Func = function()
+    task.spawn(function()
+        for _, item in pairs(workspace:GetDescendants()) do
+            if string.find(item.Name, "PalletPoint") then destroyPalletRemote:FireServer(item) end
+        end
+    end)
+end})
+killerTab:AddDivider()
+killerTab:AddLabel("Killer Screws Farm")
+killerTab:AddToggle("HookSpam", {Text = "Hook Spam", Tooltip = "Spam hook to farm lots of screws.", Default = false})
+killerTab:AddSlider("ScrewsHookSlider", {
+    Text = "Hook Amount", Default = 50.0, Min = 20.0, Max = 1000.0, Rounding = 0.0,
+    Tooltip = "Amount of times it will hook a survivor, not recommended at super high values.",
+})
+local sacrificeConfig = {Text = "Sacrifice Self", Tooltip = "Click this button when the killer picks you up to instantly kill both you, and the killer."}
+local function sacrifice()
+    if not replicatesignal then
+        library:Notify({Title = "Sacrifice", Description = "Your executor does not support this feature!", Time = 5.0})
+    else
+        replicatesignal(localPlayer.Kill)
+    end
+end
+sacrificeConfig.Func = sacrifice
+survivorTab:AddButton(sacrificeConfig)
+local gunCamera = workspace.CurrentCamera
+local originalGunNamecall
+originalGunNamecall = hookmetamethod(game, "__namecall", newcclosure(function(remote, ...)
+    if remote == events.gunRemote and getnamecallmethod() == "FireServer" and toggles.GunSilent.Value then
+        local args = {...}
+        local direction
+        if killerCharacter then
+            local part = killerCharacter[options.GunAimPart.Value] or killerCharacter:FindFirstChild("Head")
+            if part then direction = (part.Position - gunCamera.CFrame.Position).Unit end
+        end
+        args[2.0] = direction
+        return originalGunNamecall(remote, unpack(args))
+    end
+    return originalGunNamecall(remote, ...)
+end))
+local originalGameNamecall
+originalGameNamecall = hookmetamethod(game, "__namecall", newcclosure(function(remote, ...)
+    local method = getnamecallmethod()
+    local args = {...}
+    if method == "FireServer" then
+        if remote == events.Fall and toggles.NoFall.Value then return nil end
+        if remote == events.HealEvent and toggles.HealOthers.Value and args[2.0] == true then task.defer(instantHealNearest) end
+        if remote == events.UpdateLook and toggles.Invisible.Value then
+            args[1.0] = CFrame.new(9000000000.0, 9000000000.0, 9000000000.0)
+            args[2.0] = CFrame.new(9000000000.0, 9000000000.0, 9000000000.0)
+            return originalGameNamecall(remote, unpack(args))
+        end
+        if remote == events.BreakGen and toggles.FullGenBreak.Value then
+            for _ = 1.0, 20.0, 1.0 do originalGameNamecall(remote, unpack(args)) end
+            return originalGameNamecall(remote, unpack(args))
+        end
+        if remote == events.Blind and toggles.AntiBlind.Value then return nil end
+        if remote == events.Attack and toggles.DoubleTap.Value and not checkcaller() then
+            originalGameNamecall(remote, unpack(args))
+            return originalGameNamecall(remote, unpack(args))
+        end
+        if remote == events.Hook and toggles.HookSpam.Value then
+            print("running hook remote a bunch of times")
+            for _ = 1.0, options.ScrewsHookSlider.Value, 1.0 do originalGameNamecall(remote, ...) end
+            return originalGameNamecall(remote, unpack(args))
+        end
+    end
+    return originalGameNamecall(remote, ...)
+end))
+do
+local playerMods = tabs.Main:AddRightGroupbox("Player Mods")
+local originalCollision = {}
+function enableNoclip()
+    if state.Noclipping or not character then return end
+    state.Noclipping = true
+    table.clear(originalCollision)
+    for _, part in ipairs(character:GetDescendants()) do
+        if part:IsA("BasePart") then originalCollision[part] = part.CanCollide end
+    end
+    if state.noclipLoop then state.noclipLoop:Disconnect() end
+    state.noclipLoop = runService.Heartbeat:Connect(function()
+        if not state.Noclipping or not character or not character.Parent then disableNoclip(); return end
+        for _, part in ipairs(character:GetDescendants()) do
+            if part:IsA("BasePart") and part.CanCollide then part.CanCollide = false end
+        end
+    end)
+    table.insert(state.connections, state.noclipLoop)
+end
+function disableNoclip()
+    if not state.Noclipping and not state.noclipLoop then return end
+    state.Noclipping = false
+    if state.noclipLoop then state.noclipLoop:Disconnect(); state.noclipLoop = nil end
+    if character and character.Parent then
+        for part, canCollide in pairs(originalCollision) do
+            if part and part.Parent then part.CanCollide = canCollide end
+        end
+    end
+    table.clear(originalCollision)
+end
+local function startCFrameFly()
+    if not character then return end
+    local humanoid = character:FindFirstChildOfClass("Humanoid")
+    if not humanoid then return end
+    humanoid.PlatformStand = true
+    local head = character:WaitForChild("Head")
+    head.Anchored = true
+    if state.CFloop then state.CFloop:Disconnect() end
+    state.CFloop = runService.Heartbeat:Connect(function(dt)
+        if state.flyMode ~= "CFrame" then return end
+        local movement = humanoid.MoveDirection * state.CFspeed * dt
+        local headFrame = head.CFrame
+        local cameraFrame = workspace.CurrentCamera.CFrame
+        local relative = headFrame:ToObjectSpace(cameraFrame).Position
+        local look = cameraFrame * CFrame.new(-relative.X, -relative.Y, -relative.Z + 1.0)
+        local lookPosition, headPosition = look.Position, headFrame.Position
+        local localMove = CFrame.new(lookPosition, Vector3.new(headPosition.X, lookPosition.Y, headPosition.Z)):VectorToObjectSpace(movement)
+        head.CFrame = CFrame.new(headPosition) * (look - lookPosition) * CFrame.new(localMove)
+    end)
+    table.insert(state.connections, state.CFloop)
+end
+local function stopCFrameFly()
+    if state.CFloop then
+        state.CFloop:Disconnect()
+        for index, connection in ipairs(state.connections) do
+            if connection == state.CFloop then table.remove(state.connections, index); break end
+        end
+        state.CFloop = nil
+    end
+    if not character then return end
+    local humanoid = character:FindFirstChildOfClass("Humanoid")
+    if humanoid then humanoid.PlatformStand = false end
+    local head = character:FindFirstChild("Head")
+    if head then head.Anchored = false end
+end
+local function flyInputDirection()
+    local direction = Vector3.new(0.0, 0.0, 0.0)
+    if userInputService:IsKeyDown(Enum.KeyCode.W) then direction = direction + Vector3.new(0.0, 0.0, -1.0) end
+    if userInputService:IsKeyDown(Enum.KeyCode.S) then direction = direction + Vector3.new(0.0, 0.0, 1.0) end
+    if userInputService:IsKeyDown(Enum.KeyCode.A) then direction = direction + Vector3.new(-1.0, 0.0, 0.0) end
+    if userInputService:IsKeyDown(Enum.KeyCode.D) then direction = direction + Vector3.new(1.0, 0.0, 0.0) end
+    if userInputService:IsKeyDown(Enum.KeyCode.Space) then direction = direction + Vector3.new(0.0, 1.0, 0.0) end
+    if userInputService:IsKeyDown(Enum.KeyCode.LeftControl) then direction = direction + Vector3.new(0.0, -1.0, 0.0) end
+    if direction.Magnitude > 0.0 then return direction.Unit end
+    return direction
+end
+local function startVelocityFly()
+    if not character then return end
+    local root = character:FindFirstChild("HumanoidRootPart")
+    if not root then return end
+    if state.VflyLoop then state.VflyLoop:Disconnect() end
+    state.VflyLoop = runService.Heartbeat:Connect(function()
+        if state.flyMode ~= "Velocity" or not root or not root.Parent then disableVelocityFly(); return end
+        local camera = workspace.CurrentCamera
+        if not camera then return end
+        root.Velocity = camera.CFrame:VectorToWorldSpace(flyInputDirection()) * state.VflySpeed
+    end)
+    table.insert(state.connections, state.VflyLoop)
+end
+local function stopVelocityFly()
+    if state.VflyLoop then
+
+... （48 KB 剩餘）
